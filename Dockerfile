@@ -16,7 +16,7 @@ RUN uv sync --frozen --no-dev --extra local-embed
 
 FROM python:3.12-slim AS runtime
 
-RUN groupadd --system pcx && useradd --system --gid pcx --create-home pcx
+RUN groupadd --system --gid 999 pcx && useradd --system --uid 999 --gid 999 --create-home pcx
 
 WORKDIR /app
 
@@ -29,7 +29,7 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PCX_PORT=8080 \
     PCX_TRANSPORT=streamable-http
 
-USER pcx
+USER 999:999
 
 EXPOSE 8080
 
