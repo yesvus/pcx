@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
@@ -22,6 +23,33 @@ from pcx.models import (
     SearchResult,
     Sensitivity,
 )
+
+_TSQUERY_TOKEN_RE = re.compile(r"\w+", re.UNICODE)
+_STOPWORDS = frozenset(
+    {
+        # English
+        "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "how",
+        "in", "is", "it", "of", "on", "or", "that", "the", "to", "was", "what",
+        "when", "where", "which", "who", "why", "with",
+        # Turkish
+        "ama", "bir", "bu", "da", "de", "en", "gibi", "hem", "ile", "için",
+        "ki", "mi", "mı", "mu", "mü", "ne", "nasıl", "ve", "veya", "ya",
+    }
+)
+
+
+def _build_or_tsquery(query: str) -> str:
+    """Build a safe OR-joined Postgres tsquery string from Unicode word tokens."""
+    seen: set[str] = set()
+    tokens: list[str] = []
+    for raw in _TSQUERY_TOKEN_RE.findall(query.casefold()):
+        if len(raw) < 2 or raw in _STOPWORDS or raw in seen:
+            continue
+        seen.add(raw)
+        tokens.append(raw)
+    if not tokens:
+        tokens = [t for t in _TSQUERY_TOKEN_RE.findall(query.casefold()) if t]
+    return " | ".join(tokens)
 
 
 class PostgresDocumentStore:
@@ -199,13 +227,16 @@ class PostgresDocumentStore:
             "SELECT c.id AS chunk_id,d.path,d.title,c.heading_path,c.content,d.sensitivity,d.tags FROM document_chunks c JOIN documents d ON d.id=c.document_id WHERE "  # noqa: E501
             + where
         )
+        ts_query = _build_or_tsquery(query)
         if mode == SearchMode.BM25:
+            if not ts_query:
+                return []
             sql = (
                 "WITH eligible AS ("
                 + common
-                + ") SELECT e.*, ts_rank_cd(c.tsv,plainto_tsquery('simple',%s)) score FROM eligible e JOIN document_chunks c ON c.id=e.chunk_id WHERE c.tsv @@ plainto_tsquery('simple',%s) ORDER BY score DESC LIMIT %s"  # noqa: E501
+                + ") SELECT e.*, ts_rank_cd(c.tsv,to_tsquery('simple',%s)) score FROM eligible e JOIN document_chunks c ON c.id=e.chunk_id WHERE c.tsv @@ to_tsquery('simple',%s) ORDER BY score DESC LIMIT %s"  # noqa: E501
             )
-            args = [*params, query, query, top_k]
+            args = [*params, ts_query, ts_query, top_k]
         elif mode == SearchMode.VECTOR:
             if query_embedding is None:
                 return []
@@ -224,12 +255,20 @@ class PostgresDocumentStore:
                     filters=filters,
                     top_k=top_k,
                 )
+            if not ts_query:
+                return self.search(
+                    query=query,
+                    query_embedding=query_embedding,
+                    mode=SearchMode.VECTOR,
+                    filters=filters,
+                    top_k=top_k,
+                )
             sql = (
                 "WITH eligible AS (" + common + "), bm AS ("
                 "SELECT e.chunk_id,row_number() OVER ("
-                "ORDER BY ts_rank_cd(c.tsv,plainto_tsquery('simple',%s)) DESC) r "
+                "ORDER BY ts_rank_cd(c.tsv,to_tsquery('simple',%s)) DESC) r "
                 "FROM eligible e JOIN document_chunks c ON c.id=e.chunk_id "
-                "WHERE c.tsv @@ plainto_tsquery('simple',%s) LIMIT %s), "
+                "WHERE c.tsv @@ to_tsquery('simple',%s) LIMIT %s), "
                 "vec AS (SELECT e.chunk_id,row_number() OVER ("
                 "ORDER BY c.embedding <=> %s::vector) r FROM eligible e "
                 "JOIN document_chunks c ON c.id=e.chunk_id "
@@ -242,7 +281,15 @@ class PostgresDocumentStore:
                 "JOIN eligible e ON e.chunk_id=r.chunk_id ORDER BY r.score DESC LIMIT %s"
             )
             candidate_limit = max(top_k * 3, 20)
-            args = [*params, query, query, candidate_limit, query_embedding, candidate_limit, top_k]
+            args = [
+                *params,
+                ts_query,
+                ts_query,
+                candidate_limit,
+                query_embedding,
+                candidate_limit,
+                top_k,
+            ]
         with self._connect() as conn:
             rows = conn.execute(sql, args).fetchall()
         output = []

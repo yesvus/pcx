@@ -37,7 +37,8 @@ from pcx.models import (
     Sensitivity,
 )
 from pcx.policy import PolicyEnforcer, PolicyError
-from pcx.protocols import DocumentStore, EmbeddingProvider
+from pcx.protocols import DocumentStore, EmbeddingProvider, Reranker
+from pcx.reranker import NoOpReranker, create_reranker
 from pcx.store.memory import InMemoryDocumentStore
 from pcx.store.postgres import PostgresDocumentStore
 
@@ -71,11 +72,13 @@ class PCXService:
         embedder: EmbeddingProvider,
         policy: PolicyEnforcer,
         settings: Settings,
+        reranker: Reranker | None = None,
     ) -> None:
         self.store = store
         self.embedder = embedder
         self.policy = policy
         self.settings = settings
+        self.reranker = reranker
 
     def _emit_audit(
         self,
@@ -156,12 +159,16 @@ class PCXService:
             query_embedding: list[float] | None = None
             if mode in (SearchMode.HYBRID, SearchMode.VECTOR):
                 query_embedding = self.embedder.embed_query(query)
+            use_reranker = self.reranker is not None and not isinstance(
+                self.reranker, NoOpReranker
+            )
+            fetch_k = max(top_k * 3, 15) if use_reranker else top_k
             results = self.store.search(
                 query=query,
                 query_embedding=query_embedding,
                 mode=mode,
                 filters=effective_filters,
-                top_k=top_k,
+                top_k=fetch_k,
             )
             if not effective_filters.include_restricted:
                 results = [
@@ -170,6 +177,8 @@ class PCXService:
                     if self.policy.effective_sensitivity(r.path, r.sensitivity)
                     != Sensitivity.RESTRICTED
                 ]
+            if use_reranker and self.reranker is not None:
+                results = self.reranker.rerank(query, results, top_k)
             return results
         except PolicyError:
             outcome = "denied"
@@ -535,4 +544,11 @@ def build_service(settings: Settings | None = None) -> PCXService:
     store = build_store(cfg)
     embedder = create_embedding_provider(cfg)
     policy = PolicyEnforcer(cfg)
-    return PCXService(store=store, embedder=embedder, policy=policy, settings=cfg)
+    reranker = create_reranker(cfg)
+    return PCXService(
+        store=store,
+        embedder=embedder,
+        policy=policy,
+        settings=cfg,
+        reranker=reranker,
+    )

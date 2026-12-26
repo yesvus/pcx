@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     embedding_api_base: str | None = None
     embedding_api_key: str | None = None
 
+    # Optional reranker
+    reranker_provider: Literal["none", "fastembed"] = "none"
+    reranker_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
+
     # Chunking
     chunk_max_chars: int = 1200
     chunk_overlap_chars: int = 150

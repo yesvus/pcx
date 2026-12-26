@@ -67,3 +67,10 @@ class DocumentStore(Protocol):
         depth: int = 1,
         include_restricted: bool = False,
     ) -> list[RelatedNote]: ...
+
+
+@runtime_checkable
+class Reranker(Protocol):
+    """Optional second-stage reranker for search results."""
+
+    def rerank(self, query: str, results: list[SearchResult], top_k: int) -> list[SearchResult]: ...
