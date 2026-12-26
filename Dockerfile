@@ -1,0 +1,36 @@
+FROM python:3.12-slim AS builder
+
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+
+WORKDIR /app
+
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
+
+COPY pyproject.toml uv.lock README.md ./
+RUN uv sync --frozen --no-dev --extra local-embed --no-install-project
+
+COPY pcx ./pcx
+RUN uv sync --frozen --no-dev --extra local-embed
+
+
+FROM python:3.12-slim AS runtime
+
+RUN groupadd --system pcx && useradd --system --gid pcx --create-home pcx
+
+WORKDIR /app
+
+COPY --from=builder --chown=pcx:pcx /app/.venv /app/.venv
+COPY --from=builder --chown=pcx:pcx /app/pcx /app/pcx
+
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 \
+    PCX_HOST=0.0.0.0 \
+    PCX_PORT=8080 \
+    PCX_TRANSPORT=streamable-http
+
+USER pcx
+
+EXPOSE 8080
+
+CMD ["pcx", "serve"]
