@@ -17,7 +17,7 @@ class Settings(BaseSettings):
 
     # Embeddings (default: cluster-local CPU ONNX multilingual model)
     embedding_provider: Literal["fastembed", "openai", "fake"] = "fastembed"
-    embedding_model: str = "intfloat/multilingual-e5-small"
+    embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     embedding_dimensions: int = 384
     embedding_api_base: str | None = None
     embedding_api_key: str | None = None

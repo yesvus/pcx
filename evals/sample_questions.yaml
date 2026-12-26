@@ -1,0 +1,129 @@
+# Synthetic Phase 2 RAG retrieval evaluation questions.
+# Categories: keyword | semantic | cross_lingual
+# Paths are relative to evals/sample_vault/.
+# Restricted notes (Health/*) are intentionally excluded from expected_paths so
+# default allow_restricted=False runs measure accessible retrieval accurately.
+
+questions:
+  # --- Keyword / Exact & Specific Heading Queries (8) ---
+  - id: kw-01
+    query: "HNSW ef_construction 128 PgBouncer"
+    category: keyword
+    expected_paths:
+      - Engineering/postgres-pgvector-tuning.md
+
+  - id: kw-02
+    query: "k3s etcd-snapshot save pre-upgrade-v1-31"
+    category: keyword
+    expected_paths:
+      - Engineering/k3s-upgrade-runbook.md
+
+  - id: kw-03
+    query: "expand-and-contract NOT VALID ShareUpdateExclusiveLock"
+    category: keyword
+    expected_paths:
+      - Engineering/zero-downtime-migrations.md
+
+  - id: kw-04
+    query: "SLO burn-rate 14.4x Loki trace_id"
+    category: keyword
+    expected_paths:
+      - Engineering/observability-alerting-rules.md
+
+  - id: kw-05
+    query: "token bucket Redis RS256 JWKS"
+    category: keyword
+    expected_paths:
+      - Projects/northstar-api-gateway.md
+
+  - id: kw-06
+    query: "restic check read-data-subset R2 3-2-1"
+    category: keyword
+    expected_paths:
+      - Architecture/backup-restore-strategy.md
+
+  - id: kw-07
+    query: "WireGuard 10.42.0.0/24 VLAN 20 IoT CoreDNS"
+    category: keyword
+    expected_paths:
+      - Projects/home-lab-networking.md
+
+  - id: kw-08
+    query: "Jenkins declarative pipeline Groovy shared library retired"
+    category: keyword
+    expected_paths:
+      - Archive/2024-legacy-jenkins-ci.md
+
+  # --- Semantic / Conceptual & Paraphrased Queries (6) ---
+  - id: sem-01
+    query: "How do I evolve a live database table without blocking writes or causing downtime?"
+    category: semantic
+    expected_paths:
+      - Engineering/zero-downtime-migrations.md
+
+  - id: sem-02
+    query: "What steps should we follow to roll back if a Kubernetes control plane upgrade breaks?"
+    category: semantic
+    expected_paths:
+      - Engineering/k3s-upgrade-runbook.md
+
+  - id: sem-03
+    query: "How can we cut down on noisy on-call notifications that need no action?"
+    category: semantic
+    expected_paths:
+      - Engineering/observability-alerting-rules.md
+
+  - id: sem-04
+    query: "How should smart home cameras and plugs be isolated from personal laptops on the network?"
+    category: semantic
+    expected_paths:
+      - Projects/home-lab-networking.md
+
+  - id: sem-05
+    query: "How do we combine keyword matching and dense vectors without fragile score calibration?"
+    category: semantic
+    expected_paths:
+      - Architecture/hybrid-search-design.md
+
+  - id: sem-06
+    query: "What is our routine for verifying that encrypted database snapshots can actually be recovered?"
+    category: semantic
+    expected_paths:
+      - Architecture/backup-restore-strategy.md
+
+  # --- Cross-Lingual Queries (6: 3 EN->TR, 3 TR->EN) ---
+  - id: xl-01
+    query: "Should we continue renting an apartment or take a mortgage to buy a house in 2026?"
+    category: cross_lingual
+    expected_paths:
+      - Decisions/ev-kirasi-vs-satin-alma.md
+
+  - id: xl-02
+    query: "What is the monthly savings target and emergency fund rule for the 2026 budget?"
+    category: cross_lingual
+    expected_paths:
+      - Planning/2026-yillik-butce-plani.md
+
+  - id: xl-03
+    query: "Why did we pick a modular monolith instead of microservices for a small team?"
+    category: cross_lingual
+    expected_paths:
+      - Decisions/yazilim-mimarisi-monolit-secimi.md
+
+  - id: xl-04
+    query: "API gateway üzerinde hız sınırlama ve devre kesici eşikleri nasıl ayarlandı?"
+    category: cross_lingual
+    expected_paths:
+      - Projects/northstar-api-gateway.md
+
+  - id: xl-05
+    query: "Hibrit arama sisteminde RRF füzyonu ve başlık bazlı parçalama nasıl çalışıyor?"
+    category: cross_lingual
+    expected_paths:
+      - Architecture/hybrid-search-design.md
+
+  - id: xl-06
+    query: "2026 yılında Rust ve dağıtık sistemler için haftalık çalışma programı nedir?"
+    category: cross_lingual
+    expected_paths:
+      - Planning/kisisel-ogrenme-yol-haritasi.md

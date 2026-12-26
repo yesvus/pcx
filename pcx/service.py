@@ -467,7 +467,10 @@ class PCXService:
                     eff_sens = self.policy.effective_sensitivity(
                         norm_path, note.metadata.sensitivity
                     )
-                    self.policy.check_write(ctx, norm_path, eff_sens)
+                    if not ctx.allow_write:
+                        raise PolicyError("Write access denied for caller context.")
+                    self.policy.check_read(ctx, norm_path, eff_sens)
+                    note.metadata.sensitivity = eff_sens
 
                     if chunks:
                         embeddings = self.embedder.embed_documents([c.content for c in chunks])

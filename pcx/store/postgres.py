@@ -40,7 +40,7 @@ class PostgresDocumentStore:
             .read_text()
             .replace("{dimensions}", str(self.embedding_dimensions))
         )
-        with self._connect() as conn:
+        with psycopg.connect(self.database_url) as conn:
             conn.execute(schema)
 
     @staticmethod
@@ -212,7 +212,7 @@ class PostgresDocumentStore:
             sql = (
                 "WITH eligible AS ("
                 + common
-                + ") SELECT e.*, 1-(c.embedding <=> %s) score FROM eligible e JOIN document_chunks c ON c.id=e.chunk_id WHERE c.embedding IS NOT NULL ORDER BY c.embedding <=> %s LIMIT %s"  # noqa: E501
+                + ") SELECT e.*, 1-(c.embedding <=> %s::vector) score FROM eligible e JOIN document_chunks c ON c.id=e.chunk_id WHERE c.embedding IS NOT NULL ORDER BY c.embedding <=> %s::vector LIMIT %s"  # noqa: E501
             )
             args = [*params, query_embedding, query_embedding, top_k]
         else:
@@ -231,7 +231,7 @@ class PostgresDocumentStore:
                 "FROM eligible e JOIN document_chunks c ON c.id=e.chunk_id "
                 "WHERE c.tsv @@ plainto_tsquery('simple',%s) LIMIT %s), "
                 "vec AS (SELECT e.chunk_id,row_number() OVER ("
-                "ORDER BY c.embedding <=> %s) r FROM eligible e "
+                "ORDER BY c.embedding <=> %s::vector) r FROM eligible e "
                 "JOIN document_chunks c ON c.id=e.chunk_id "
                 "WHERE c.embedding IS NOT NULL LIMIT %s), "
                 "ranks AS (SELECT coalesce(b.chunk_id,v.chunk_id) chunk_id, "
@@ -241,7 +241,8 @@ class PostgresDocumentStore:
                 "SELECT e.*,r.score,r.bm25_rank,r.vector_rank FROM ranks r "
                 "JOIN eligible e ON e.chunk_id=r.chunk_id ORDER BY r.score DESC LIMIT %s"
             )
-            args = [*params, query, query, top_k, query_embedding, top_k, top_k]
+            candidate_limit = max(top_k * 3, 20)
+            args = [*params, query, query, candidate_limit, query_embedding, candidate_limit, top_k]
         with self._connect() as conn:
             rows = conn.execute(sql, args).fetchall()
         output = []
