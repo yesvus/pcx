@@ -12,6 +12,7 @@ from pcx.config import Settings
 from pcx.mcp_server import create_mcp_server
 from pcx.models import PolicyContext
 from pcx.service import build_service, build_store
+from pcx.sync_worker import VaultSyncWorker
 
 app = typer.Typer(name="pcx", help="Personal Context Server (PCX) CLI.")
 
@@ -67,14 +68,34 @@ def serve(
         allow_write=True,
     )
     mcp = create_mcp_server(service, default_ctx=ctx)
-    if effective_transport == "stdio":
-        mcp.run(transport="stdio")
-    else:
-        mcp.run(
-            transport=cast(Literal["streamable-http"], effective_transport),
-            host=effective_host,
-            port=effective_port,
+    worker: VaultSyncWorker | None = None
+    if settings.vault_mirror_dir:
+        worker = VaultSyncWorker(
+            service,
+            Path(settings.vault_mirror_dir),
+            interval_seconds=settings.vault_sync_interval_seconds,
+            allow_restricted=settings.vault_sync_allow_restricted,
         )
+        stats = worker.bootstrap()
+        logging.getLogger(__name__).info(
+            "Vault sync bootstrapped dir=%s stats=%s",
+            settings.vault_mirror_dir,
+            stats,
+        )
+        worker.start()
+
+    try:
+        if effective_transport == "stdio":
+            mcp.run(transport="stdio")
+        else:
+            mcp.run(
+                transport=cast(Literal["streamable-http"], effective_transport),
+                host=effective_host,
+                port=effective_port,
+            )
+    finally:
+        if worker is not None:
+            worker.stop()
 
 
 @app.command()

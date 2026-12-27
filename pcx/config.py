@@ -42,3 +42,8 @@ class Settings(BaseSettings):
     port: int = 8080
     transport: Literal["streamable-http", "stdio"] = "streamable-http"
     allow_restricted_default: bool = False
+
+    # Bidirectional vault mirror (local PVC / Syncthing pairing)
+    vault_mirror_dir: str | None = None
+    vault_sync_interval_seconds: int = 30
+    vault_sync_allow_restricted: bool = False

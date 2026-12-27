@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
+import tempfile
 import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from pcx.config import Settings
@@ -44,7 +46,30 @@ from pcx.store.postgres import PostgresDocumentStore
 
 logger = logging.getLogger(__name__)
 
-_INGEST_SKIP_DIRS = frozenset({".git", ".obsidian", ".trash"})
+_INGEST_SKIP_DIRS = frozenset({".git", ".obsidian", ".trash", ".stfolder", ".stversions"})
+
+
+def _atomic_write_text(dest: Path, content: str) -> None:
+    """Write text atomically via a sibling temp file and os.replace."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=dest.parent,
+            prefix=".pcx-tmp-",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, dest)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
 
 
 def _slugify(text: str) -> str:
@@ -99,6 +124,20 @@ class PCXService:
         )
         logger.info(json.dumps(event, sort_keys=True))
 
+    def _mirror_note_to_disk(self, norm_path: str, content: str) -> None:
+        mirror_dir = self.settings.vault_mirror_dir
+        if not mirror_dir:
+            return
+        try:
+            root = Path(mirror_dir).expanduser().resolve()
+            dest = (root / norm_path).resolve()
+            if not dest.is_relative_to(root):
+                logger.warning("Skipping unsafe mirror path: %s", norm_path)
+                return
+            _atomic_write_text(dest, content)
+        except OSError as exc:
+            logger.warning("Failed to mirror %s to %s: %s", norm_path, mirror_dir, exc)
+
     def _save_note(
         self,
         norm_path: str,
@@ -116,7 +155,10 @@ class PCXService:
             embeddings = self.embedder.embed_documents([c.content for c in chunks])
             for chunk, emb in zip(chunks, embeddings, strict=True):
                 chunk.embedding = emb
-        return self.store.upsert_note(note, chunks)
+        saved = self.store.upsert_note(note, chunks)
+        if self.settings.vault_mirror_dir:
+            self._mirror_note_to_disk(norm_path, saved.raw_markdown or raw_markdown)
+        return saved
 
     def _merge_metadata(
         self,
@@ -442,6 +484,40 @@ class PCXService:
         finally:
             self._emit_audit(ctx, "update_section", start, path=norm_path, outcome=outcome)
 
+    def ingest_file(
+        self,
+        ctx: PolicyContext,
+        root_dir: Path,
+        file_path: Path,
+    ) -> Literal["ingested", "skipped"]:
+        """Ingest a single Markdown file relative to root_dir into the store."""
+        rel_path = file_path.relative_to(root_dir).as_posix()
+        norm_path = self.policy.normalize_path(rel_path)
+        raw = file_path.read_text(encoding="utf-8")
+        content_hash = compute_content_hash(raw)
+        existing = self.store.get_note(norm_path)
+        if existing is not None and existing.content_hash == content_hash:
+            return "skipped"
+
+        note, chunks = parse_note(
+            norm_path,
+            raw,
+            chunk_max_chars=self.settings.chunk_max_chars,
+            chunk_overlap_chars=self.settings.chunk_overlap_chars,
+        )
+        eff_sens = self.policy.effective_sensitivity(norm_path, note.metadata.sensitivity)
+        if not ctx.allow_write:
+            raise PolicyError("Write access denied for caller context.")
+        self.policy.check_read(ctx, norm_path, eff_sens)
+        note.metadata.sensitivity = eff_sens
+
+        if chunks:
+            embeddings = self.embedder.embed_documents([c.content for c in chunks])
+            for chunk, emb in zip(chunks, embeddings, strict=True):
+                chunk.embedding = emb
+        self.store.upsert_note(note, chunks)
+        return "ingested"
+
     def ingest_directory(self, ctx: PolicyContext, root_dir: Path) -> dict[str, int]:
         start = time.perf_counter()
         outcome = "ok"
@@ -459,34 +535,11 @@ class PCXService:
                     continue
                 rel_path = file_path.relative_to(root_dir).as_posix()
                 try:
-                    norm_path = self.policy.normalize_path(rel_path)
-                    raw = file_path.read_text(encoding="utf-8")
-                    content_hash = compute_content_hash(raw)
-                    existing = self.store.get_note(norm_path)
-                    if existing is not None and existing.content_hash == content_hash:
+                    result = self.ingest_file(ctx, root_dir, file_path)
+                    if result == "ingested":
+                        ingested += 1
+                    else:
                         skipped += 1
-                        continue
-
-                    note, chunks = parse_note(
-                        norm_path,
-                        raw,
-                        chunk_max_chars=self.settings.chunk_max_chars,
-                        chunk_overlap_chars=self.settings.chunk_overlap_chars,
-                    )
-                    eff_sens = self.policy.effective_sensitivity(
-                        norm_path, note.metadata.sensitivity
-                    )
-                    if not ctx.allow_write:
-                        raise PolicyError("Write access denied for caller context.")
-                    self.policy.check_read(ctx, norm_path, eff_sens)
-                    note.metadata.sensitivity = eff_sens
-
-                    if chunks:
-                        embeddings = self.embedder.embed_documents([c.content for c in chunks])
-                        for chunk, emb in zip(chunks, embeddings, strict=True):
-                            chunk.embedding = emb
-                    self.store.upsert_note(note, chunks)
-                    ingested += 1
                 except Exception as exc:
                     logger.warning("Failed to ingest %s: %s", rel_path, exc)
                     errors += 1
