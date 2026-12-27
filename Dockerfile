@@ -27,7 +27,14 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PCX_HOST=0.0.0.0 \
     PCX_PORT=8080 \
-    PCX_TRANSPORT=streamable-http
+    PCX_TRANSPORT=streamable-http \
+    FASTEMBED_CACHE_PATH=/app/model-cache \
+    HF_HOME=/app/model-cache
+
+# Pre-bake the default multilingual ONNX model so the runtime pod needs zero internet egress.
+RUN mkdir -p /app/model-cache && \
+    python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2', cache_dir='/app/model-cache')" && \
+    chown -R 999:999 /app/model-cache
 
 USER 999:999
 
